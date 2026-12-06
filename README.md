@@ -29,8 +29,12 @@ then visit http://localhost:8000. Any static host (Netlify, Vercel, GitHub Pages
 
 ## Notes
 
-- `assets/hero.mp4` is re-encoded with dense keyframes (every 8 frames) + faststart specifically for smooth scroll-scrubbing; if you ever swap the film, re-encode the same way: `ffmpeg -i in.mp4 -c:v libx264 -crf 20 -g 4 -an -movflags +faststart hero.mp4`. The poster frame is `assets/poster.jpg`.
-- `hero-720.mp4` is the same film at 720p for phones (about a third of the download); the page picks between the two automatically. Re-encode it alongside `hero.mp4` if the film changes: `ffmpeg -i hero.mp4 -vf scale=-2:720 -c:v libx264 -crf 25 -g 4 -an -movflags +faststart hero-720.mp4`.
+- The hero film is a **frame sequence**, not a playing video: `frames/wide/` (1440×810, desktop/tablet/landscape) and `frames/tall/` (540×960 centre crop, portrait phones), 181 JPEGs each, painted onto a canvas as you scroll. This is what keeps scrubbing smooth in both directions and reliable on iOS Safari. `hero.mp4` is only the master the frames are cut from; `poster.jpg` shows until the first frame arrives.
+- If you ever swap the film, replace `hero.mp4` and rebuild both sets (then set `FRAME_COUNT` in `index.html` to the number of files produced):
+  ```
+  ffmpeg -i hero.mp4 -vf "select=not(mod(n\,2)),scale=1440:810:flags=lanczos" -vsync 0 -q:v 7 frames/wide/%03d.jpg
+  ffmpeg -i hero.mp4 -vf "select=not(mod(n\,2)),crop=608:1080,scale=540:960:flags=lanczos" -vsync 0 -q:v 6 frames/tall/%03d.jpg
+  ```
 - Gallery: expanding panels on desktop, a swipe carousel on phones and tablets. Photos are 1200px wide, progressive JPEG — keep new ones around that size.
 - Navigation: the current section is highlighted as you scroll; on phones the bar tucks away while scrolling down and returns on the way up.
 - Respects `prefers-reduced-motion`: shows a static hero instead of the scrubbed film.

@@ -217,11 +217,13 @@ body.gated{overflow:hidden}
    that bar, used to keep the overlays centred in what's actually visible */
 .scrub-stage{--bar:0px;position:sticky;top:0;height:100vh;overflow:hidden;background:var(--ink);contain:layout paint}
 @supports (height:100lvh){.scrub-stage{height:100lvh;--bar:calc(100lvh - 100dvh)}}
-.scrub-stage video,.scrub-stage .hero-poster{
+.scrub-stage canvas,.scrub-stage .hero-poster{
   position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
-  transform:translateZ(0); /* keep the video on its own GPU layer */
+  transform:translateZ(0); /* keep the film on its own GPU layer */
 }
-.hero-poster{display:none;background:center/cover no-repeat}
+.hero-poster{background:center/cover no-repeat}
+.scrub-stage canvas{visibility:hidden}
+.scrub-stage canvas.ready{visibility:visible}
 .hero-shade{
   position:absolute;inset:0;
   background:
@@ -631,7 +633,7 @@ footer .foot-mono svg{height:110px;width:auto;margin:0 auto var(--space-4);opaci
   .count-title{margin-bottom:8px;font-size:30px}
   .count-num{font-size:clamp(32px,12vh,54px)}
   .chapter .btn{margin-top:16px;padding:11px 30px}
-  .ch-line{font-size:clamp(20px,6.4vh,30px)}
+  .ch-line{font-size:clamp(20px,6.4vh,30px);max-width:none}
   .mobile-menu{flex-direction:row;flex-wrap:wrap;align-content:center;gap:4px 18px}
   .mobile-menu a{font-size:22px}
   .mobile-menu .menu-rsvp,.mobile-menu .menu-meta{margin-top:0}
@@ -641,8 +643,7 @@ footer .foot-mono svg{height:110px;width:auto;margin:0 auto var(--space-4);opaci
   html{scroll-behavior:auto}
   .scrub{height:auto}
   .scrub-stage{position:relative;height:100vh;height:100svh;--bar:0px}
-  .scrub-stage video{display:none}
-  .hero-poster{display:block}
+  .scrub-stage canvas{display:none}
   .chapter{transition:none}
   .reveal{opacity:1;transform:none;transition:none}
   .scroll-cue::after{animation:none}
@@ -704,9 +705,10 @@ footer .foot-mono svg{height:110px;width:auto;margin:0 auto var(--space-4);opaci
 <!-- ============ HERO — scroll-scrubbed film ============ -->
 <div class="scrub" id="top">
   <div class="scrub-stage">
-    <!-- the film's source is chosen in the script: hero-720.mp4 on phones, hero.mp4 on larger screens -->
-    <video id="heroVideo" muted playsinline disablepictureinpicture disableremoteplayback preload="metadata" poster="poster.jpg" tabindex="-1" aria-hidden="true"></video>
+    <!-- the film is a pre-rendered frame sequence (frames/wide, frames/tall) painted
+         onto the canvas as you scroll; the poster sits beneath until frames arrive -->
     <div class="hero-poster" style="background-image:url('poster.jpg')" role="img" aria-label="A candlelit waterfront aisle at dusk"></div>
+    <canvas id="heroFilm" aria-hidden="true"></canvas>
     <div class="hero-shade"></div>
 
     <div class="chapter" id="ch1">
@@ -1097,25 +1099,33 @@ if ("IntersectionObserver" in window){
   document.querySelectorAll("section[id]").forEach(sec => { seen.set(sec.id, false); spy.observe(sec); });
 }
 
-/* ---------- scroll-scrubbed hero ---------- */
-const video = document.getElementById("heroVideo");
+/* ---------- scroll-scrubbed hero ----------
+   The film is a sequence of still frames painted onto a canvas. Unlike
+   seeking a <video> (which stalls on iOS Safari and decodes slowly in
+   reverse), any frame can be shown instantly, in either direction.      */
+const FRAME_COUNT = 181;                       /* files 001.jpg … 181.jpg in each set */
+const FRAME_SETS  = {
+  wide: { dir: "frames/wide", w: 1440, h: 810 },   /* desktop, tablets, landscape */
+  tall: { dir: "frames/tall", w: 540,  h: 960 },   /* portrait phones (centre crop) */
+};
+const SMOOTHING = 95;                          /* ms — how softly the film eases to the scroll position */
+
 const scrub = document.querySelector(".scrub");
 const stage = document.querySelector(".scrub-stage");
-const bar = document.getElementById("scrubBar");
+const film  = document.getElementById("heroFilm");
+const bar   = document.getElementById("scrubBar");
 const chapters = [
   { el: document.getElementById("ch1"), from: 0.00, to: 0.30 },
   { el: document.getElementById("ch2"), from: 0.36, to: 0.60 },
   { el: document.getElementById("ch3"), from: 0.66, to: 1.01 },
 ];
 chapters.forEach(c => { c.shown = -1; });
-let targetTime = 0, currentTime = 0, duration = 0, ticking = false, lastFrame = 0;
-let scrubTop = 0, scrubRange = 1, scrubEnd = 0, lastY = 0, scrollQueued = false;
+let scrubTop = 0, scrubRange = 1, lastY = 0, scrollQueued = false, barShown = -1;
 
 /* layout is measured once (and on resize), never inside the scroll handler */
 function measure(){
   scrubTop = scrub.offsetTop;
   scrubRange = Math.max(1, scrub.offsetHeight - stage.offsetHeight);
-  scrubEnd = scrubTop + scrub.offsetHeight;
 }
 function heroProgress(){
   return Math.min(1, Math.max(0, (scrollY - scrubTop) / scrubRange));
@@ -1136,23 +1146,11 @@ function updateChapters(p){
     c.el.style.visibility = o ? "visible" : "hidden";
     c.el.classList.toggle("active", o > 0.5);
   }
-  bar.style.transform = "scaleX(" + p.toFixed(4) + ")";
+  const b = Math.round(p * 2000) / 2000;
+  if (b !== barShown){ barShown = b; bar.style.transform = "scaleX(" + b + ")"; }
 }
-function frame(now){
-  const diff = targetTime - currentTime;
-  if (Math.abs(diff) < 0.004){ currentTime = targetTime; seek(); ticking = false; return; }
-  /* frame-rate independent easing toward the scroll position */
-  const dt = Math.min(64, now - (lastFrame || now)) || 16.7; lastFrame = now;
-  currentTime += diff * (1 - Math.pow(1 - 0.14, dt / 16.7));
-  seek();
-  requestAnimationFrame(frame);
-}
-function seek(){
-  /* never queue a seek behind one still decoding — that is what makes scrubbing stutter */
-  if (!duration || video.seeking || video.readyState < 1) return;
-  if (Math.abs(video.currentTime - currentTime) < 0.02) return;
-  try { video.currentTime = currentTime; } catch(e){}
-}
+
+/* nav state rides on scroll events; the film has its own frame loop below */
 function onScroll(){
   scrollQueued = false;
   const y = scrollY;
@@ -1162,56 +1160,135 @@ function onScroll(){
   if (!pastHero || y < lastY - 4) nav.classList.remove("away");
   else if (y > lastY + 4) nav.classList.add("away");
   lastY = y;
-  if (reduceMotion) return;
-  if (y > scrubEnd) return;                           /* hero is off-screen — nothing to draw */
-  const p = heroProgress();
-  updateChapters(p);
-  if (!duration) return;
-  targetTime = p * (duration - 0.05);
-  if (!ticking){ ticking = true; lastFrame = 0; requestAnimationFrame(frame); }
 }
 function queueScroll(){
   if (!scrollQueued){ scrollQueued = true; requestAnimationFrame(onScroll); }
 }
 measure();
 addEventListener("scroll", queueScroll, {passive:true});
-addEventListener("resize", () => { measure(); queueScroll(); });
-addEventListener("load", () => { measure(); queueScroll(); });
 onScroll();
 
 if (!reduceMotion){
+  const ctx = film.getContext("2d", { alpha: false });
   const conn = navigator.connection || {};
   const lite = conn.saveData || /(^|-)2g$/.test(conn.effectiveType || "");
-  /* phones get the lighter 720p cut; it is a third of the download */
-  const small = Math.min(screen.width, screen.height) <= 820 || lite;
-  const src = small ? "hero-720.mp4" : "hero.mp4";
-  const warm = () => video.play().then(() => video.pause()).catch(()=>{});
-  video.addEventListener("loadedmetadata", () => {
-    const first = !duration;
-    duration = video.duration;
-    if (first) warm();                      /* warm the decoder so the first seeks don't stutter */
-    currentTime = targetTime = heroProgress() * (duration - 0.05);
-    try { video.currentTime = currentTime; } catch(e){}
-    onScroll();
-  });
-  /* a finished seek may already be stale — chase the newest scroll position */
-  video.addEventListener("seeked", () => {
-    if (!ticking && Math.abs(video.currentTime - targetTime) > 0.03){
-      ticking = true; lastFrame = 0; requestAnimationFrame(frame);
-    }
-  });
-  video.src = src;                          /* streams right away (range requests)… */
-  /* prime decoding on first touch (iOS) */
-  addEventListener("touchstart", warm, {once:true, passive:true});
-  /* …then swap to a fully buffered copy for silk-smooth scrubbing over http(s) */
-  if (location.protocol.startsWith("http") && !lite){
-    fetch(src)
-      .then(r => r.ok ? r.blob() : Promise.reject())
-      .then(b => { video.src = URL.createObjectURL(b); video.load(); })
-      .catch(()=>{});
+  const store = {};                 /* set name → array of loaded <img> (or null) */
+  let active = "";                  /* set that fits the current viewport */
+  let filmPos = 0, smoothP = 0;     /* eased frame position / eased progress */
+  let lastTick = 0, running = false, dirty = true, drawn = "";
+
+  /* frames arrive coarse-to-fine (every 16th, 8th, 4th…) so the whole film is
+     scrubbable within the first few images and simply sharpens in time */
+  function loadSet(name){
+    if (store[name]) return;
+    const imgs = store[name] = new Array(FRAME_COUNT).fill(null);
+    const order = [], queued = new Set();
+    for (let step = 16; step >= (lite ? 4 : 1); step >>= 1)
+      for (let i = 0; i < FRAME_COUNT; i += step)
+        if (!queued.has(i)){ queued.add(i); order.push(i); }
+    if (!queued.has(FRAME_COUNT - 1)) order.splice(1, 0, FRAME_COUNT - 1);
+    let next = 0, inFlight = 0;
+    (function pump(){
+      while (inFlight < 6 && next < order.length){
+        const i = order[next++], im = new Image();
+        inFlight++;
+        im.decoding = "async";
+        im.onload = im.onerror = () => {
+          inFlight--;
+          if (im.naturalWidth){ imgs[i] = im; dirty = true; }
+          pump();
+        };
+        im.src = FRAME_SETS[name].dir + "/" + String(i + 1).padStart(3, "0") + ".jpg";
+      }
+    })();
   }
+  function nearest(imgs, i, dir){
+    for (let k = i; k >= 0 && k < FRAME_COUNT; k += dir) if (imgs[k]) return k;
+    return -1;
+  }
+  function fitFilm(){
+    const w = stage.clientWidth, h = stage.clientHeight;
+    if (!w || !h) return;
+    active = w / h < 0.7 ? "tall" : "wide";
+    loadSet(active);
+    /* backing store matches the frames' own resolution — no wasted fill-rate;
+       the compositor does the final upscale for free */
+    const set = FRAME_SETS[active];
+    const k = Math.min(devicePixelRatio || 1, Math.min(set.w / w, set.h / h));
+    const cw = Math.round(w * k), ch = Math.round(h * k);
+    if (film.width !== cw || film.height !== ch){ film.width = cw; film.height = ch; }
+    dirty = true;
+  }
+  function blit(im, alpha){
+    const cw = film.width, ch = film.height;
+    const s = Math.max(cw / im.naturalWidth, ch / im.naturalHeight);   /* object-fit: cover */
+    const w = im.naturalWidth * s, h = im.naturalHeight * s;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(im, (cw - w) / 2, (ch - h) / 2, w, h);
+  }
+  function draw(){
+    /* use the set that fits; until it has a frame, borrow from the other */
+    let name = active, imgs = store[name];
+    let lo = nearest(imgs, Math.floor(filmPos), -1), hi = nearest(imgs, Math.ceil(filmPos), 1);
+    if (lo < 0 && hi < 0){
+      name = active === "tall" ? "wide" : "tall"; imgs = store[name];
+      if (!imgs) return;
+      lo = nearest(imgs, Math.floor(filmPos), -1); hi = nearest(imgs, Math.ceil(filmPos), 1);
+      if (lo < 0 && hi < 0) return;
+    }
+    if (lo < 0) lo = hi;
+    if (hi < 0) hi = lo;
+    /* dissolve between neighbouring frames, so motion stays continuous
+       even where scroll lands between two stills */
+    let t = hi === lo ? 0 : (filmPos - lo) / (hi - lo);
+    t = t < 0.02 ? 0 : t > 0.98 ? 1 : Math.round(t * 50) / 50;
+    const key = name + lo + "-" + hi + "@" + t + "/" + film.width + "x" + film.height;
+    if (key === drawn) return;
+    drawn = key;
+    if (t < 1) blit(imgs[lo], 1);
+    if (t > 0) blit(imgs[hi], t < 1 ? t : 1);
+    if (!film.classList.contains("ready")) film.classList.add("ready");
+  }
+  function tick(now){
+    if (!running) return;
+    requestAnimationFrame(tick);
+    /* read the live scroll position every frame — never depends on scroll
+       events arriving, which iOS delivers late or sparsely mid-swipe */
+    const p = heroProgress();
+    const target = Math.round(p * (FRAME_COUNT - 1));   /* rest on a clean, whole frame */
+    const dt = Math.min(100, now - (lastTick || now)); lastTick = now;
+    const ease = dt ? 1 - Math.exp(-dt / SMOOTHING) : 1;
+    const dF = target - filmPos, dP = p - smoothP;
+    const moved = dF !== 0 || dP !== 0;
+    filmPos = Math.abs(dF) < 0.02  ? target : filmPos + dF * ease;
+    smoothP = Math.abs(dP) < 0.0004 ? p      : smoothP + dP * ease;
+    if (moved) updateChapters(smoothP);
+    if (moved || dirty){ dirty = false; draw(); }
+  }
+  function start(){
+    if (running) return;
+    running = true; lastTick = 0;
+    /* arrive already in place (reloads and anchor jumps shouldn't replay the film) */
+    smoothP = heroProgress(); filmPos = Math.round(smoothP * (FRAME_COUNT - 1));
+    updateChapters(smoothP); dirty = true;
+    requestAnimationFrame(tick);
+  }
+  const relayout = () => { measure(); fitFilm(); queueScroll(); };
+  addEventListener("resize", relayout);
+  addEventListener("orientationchange", relayout);
+  addEventListener("load", relayout);
+  addEventListener("pageshow", e => { if (e.persisted){ relayout(); drawn = ""; } });
+  fitFilm();
+  /* the loop only runs while the hero is on screen */
+  if ("IntersectionObserver" in window){
+    new IntersectionObserver(es => {
+      if (es[es.length - 1].isIntersecting) start(); else running = false;
+    }).observe(scrub);
+  } else start();
   updateChapters(heroProgress());
 } else {
+  addEventListener("resize", () => { measure(); queueScroll(); });
+  addEventListener("load",   () => { measure(); queueScroll(); });
   chapters[0].el.style.opacity = 1;
 }
 
