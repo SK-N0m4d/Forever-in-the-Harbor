@@ -494,6 +494,17 @@ section{position:relative}
 .rsvp-submit{width:100%;margin-top:var(--space-2)}
 .rsvp-mailnote{margin-top:var(--space-3);font-size:14.5px;color:var(--ivory-dim);text-align:center}
 
+/* RSVPs not open yet — a soft veil over the search (RSVP_OPEN in the script) */
+.rsvp-form.closed{position:relative}
+.rsvp-form.closed > :not(.rsvp-veil){opacity:.3;filter:blur(2px);pointer-events:none;user-select:none;-webkit-user-select:none}
+.rsvp-veil{
+  position:absolute;inset:-14px -10px;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  text-align:center;padding:20px;background:rgba(27,20,24,.5);border:1px solid var(--gold-dim);
+}
+.rsvp-veil[hidden]{display:none}
+.rsvp-veil .veil-script{font-family:var(--script);font-size:clamp(32px,5vw,44px);color:var(--gold);line-height:1.1}
+.rsvp-veil .veil-text{margin-top:10px;font-family:var(--display);font-style:italic;font-size:18px;color:var(--ivory);max-width:32ch}
+
 /* guest search results */
 .rsvp-results{margin-top:calc(var(--space-3) * -1);margin-bottom:var(--space-4)}
 .rsvp-results .no-match{font-family:var(--display);font-style:italic;font-size:17px;color:var(--mauve);padding:6px 2px}
@@ -876,7 +887,11 @@ footer .foot-mono svg{height:110px;width:auto;margin:0 auto var(--space-4);opaci
     <p class="lede reveal d2" style="margin:var(--space-3) auto 0">Search your name below to find your invitation and confirm your attendance.</p>
     <p class="rsvp-deadline reveal d2">Kindly respond by — date coming soon.</p>
 
-    <div class="rsvp-form reveal d2">
+    <div class="rsvp-form reveal d2" id="rsvpForm">
+      <div class="rsvp-veil" id="rsvpVeil" hidden>
+        <p class="veil-script">Opening soon</p>
+        <p class="veil-text">RSVPs aren&rsquo;t open just yet. Please check back closer to the day.</p>
+      </div>
       <div class="field" id="fSearch">
         <label for="rsvpSearch">Find your invitation</label>
         <input type="search" id="rsvpSearch" autocomplete="off" autocapitalize="words" autocorrect="off" enterkeyhint="search" spellcheck="false"
@@ -985,6 +1000,8 @@ const RSVP_EMAIL   = "foreverintheharbor@icloud.com"; /* confirmed RSVPs are ema
                                                      FormSubmit — click the link in it.      */
 const FUND_URL     = "";                          /* ← paste honeymoon fund link when ready */
 const WEDDING_DATE = "2027-07-24T00:00:00-07:00"; /* countdown target (PDT) */
+const RSVP_OPEN    = false;                       /* ← set to true to open RSVPs: lifts the
+                                                     "Opening soon" veil over the search    */
 
 /* THE GUEST LIST — replace these sample parties with the real invitations.
    One entry per invitation/household; guests search any name in their
@@ -1381,6 +1398,13 @@ const resultsBox  = document.getElementById("rsvpResults");
 const partyCard   = document.getElementById("partyCard");
 const guestRows   = document.getElementById("guestRows");
 let activeParty   = null;
+
+if (!RSVP_OPEN){
+  document.getElementById("rsvpForm").classList.add("closed");
+  document.getElementById("rsvpVeil").hidden = false;
+  searchInput.disabled = true;
+  searchInput.placeholder = "";
+}
 
 /* unified shape: { party, guests:[{name,status}], note } */
 let guestData = GUEST_LIST.map(p => ({

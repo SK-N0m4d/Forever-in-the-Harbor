@@ -19,6 +19,7 @@ then visit http://localhost:8000. Any static host (Netlify, Vercel, GitHub Pages
 | `RSVP_EMAIL` | `sean@example.com` | Sean's real email. Confirmed RSVPs are emailed here **directly and automatically** via FormSubmit (free, formsubmit.co) — guests never leave the page. **One-time activation:** the very first RSVP triggers an activation email from FormSubmit to this address; click the link in it and every RSVP after that arrives normally (as a tidy table: party, each guest's answer, note). Tip: submit a test RSVP yourself right after launching to trigger and complete activation. If FormSubmit is ever unreachable, the site falls back to opening the guest's mail app pre-filled. |
 | `FUND_URL` | empty | The honeymoon fund link — the Contribute button activates automatically once set |
 | `WEDDING_DATE` | `2027-07-24T00:00:00-07:00` | Add the ceremony time once decided (countdown target) |
+| `RSVP_OPEN` | `false` | `true` when you're ready for guests to RSVP. While `false`, an "Opening soon" veil covers the RSVP search and the search box is disabled. |
 | `GUEST_LIST` | 4 sample parties | **The real guest list.** Guests search any name in their party to find their invitation and confirm per guest. Format: `{ party: "Display name", guests: ["Full Name", "Full Name"] }` — one entry per invitation/household. |
 
 ## Still marked "coming soon" on the page (per CONTEXT.md)
