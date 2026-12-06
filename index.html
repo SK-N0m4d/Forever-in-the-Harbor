@@ -495,7 +495,7 @@ section{position:relative}
 .rsvp-mailnote{margin-top:var(--space-3);font-size:14.5px;color:var(--ivory-dim);text-align:center}
 
 /* RSVPs not open yet — a soft veil over the search (RSVP_OPEN in the script) */
-.rsvp-form.closed{position:relative}
+.rsvp-form.closed{position:relative;min-height:250px}
 .rsvp-form.closed > :not(.rsvp-veil){opacity:.3;filter:blur(2px);pointer-events:none;user-select:none;-webkit-user-select:none}
 .rsvp-veil{
   position:absolute;inset:-14px -10px;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;
@@ -503,7 +503,7 @@ section{position:relative}
 }
 .rsvp-veil[hidden]{display:none}
 .rsvp-veil .veil-script{font-family:var(--script);font-size:clamp(32px,5vw,44px);color:var(--gold);line-height:1.1}
-.rsvp-veil .veil-text{margin-top:10px;font-family:var(--display);font-style:italic;font-size:18px;color:var(--ivory);max-width:32ch}
+.rsvp-veil .veil-text{margin-top:10px;font-family:var(--display);font-style:italic;font-size:18px;color:var(--ivory);max-width:40ch}
 
 /* guest search results */
 .rsvp-results{margin-top:calc(var(--space-3) * -1);margin-bottom:var(--space-4)}
@@ -884,13 +884,13 @@ footer .foot-mono svg{height:110px;width:auto;margin:0 auto var(--space-4);opaci
     <p class="eyebrow reveal">RSVP</p>
     <h2 class="section-title reveal d1">We can't wait to celebrate with you</h2>
     <hr class="rule reveal d1">
-    <p class="lede reveal d2" style="margin:var(--space-3) auto 0">Search your name below to find your invitation and confirm your attendance.</p>
+    <p class="lede reveal d2" id="rsvpLede" style="margin:var(--space-3) auto 0">Search your name below to find your invitation and confirm your attendance.</p>
     <p class="rsvp-deadline reveal d2">Kindly respond by — date coming soon.</p>
 
     <div class="rsvp-form reveal d2" id="rsvpForm">
       <div class="rsvp-veil" id="rsvpVeil" hidden>
         <p class="veil-script">Opening soon</p>
-        <p class="veil-text">RSVPs aren&rsquo;t open just yet. Please check back closer to the day.</p>
+        <p class="veil-text">RSVPs will be requested as part of the formal invitation, sent out at a later date. We can&rsquo;t wait to celebrate with you!</p>
       </div>
       <div class="field" id="fSearch">
         <label for="rsvpSearch">Find your invitation</label>
@@ -1404,6 +1404,7 @@ if (!RSVP_OPEN){
   document.getElementById("rsvpVeil").hidden = false;
   searchInput.disabled = true;
   searchInput.placeholder = "";
+  document.getElementById("rsvpLede").hidden = true;   /* "search your name below" doesn't apply yet */
 }
 
 /* unified shape: { party, guests:[{name,status}], note } */
