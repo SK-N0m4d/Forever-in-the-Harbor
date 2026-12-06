@@ -1168,7 +1168,7 @@ measure();
 addEventListener("scroll", queueScroll, {passive:true});
 onScroll();
 
-if (!reduceMotion){
+if (!reduceMotion) (function(){   /* own scope: nothing in here leaks to the page */
   const ctx = film.getContext("2d", { alpha: false });
   const conn = navigator.connection || {};
   const lite = conn.saveData || /(^|-)2g$/.test(conn.effectiveType || "");
@@ -1249,9 +1249,9 @@ if (!reduceMotion){
     if (t > 0) blit(imgs[hi], t < 1 ? t : 1);
     if (!film.classList.contains("ready")) film.classList.add("ready");
   }
-  function tick(now){
+  function filmTick(now){
     if (!running) return;
-    requestAnimationFrame(tick);
+    requestAnimationFrame(filmTick);
     /* read the live scroll position every frame — never depends on scroll
        events arriving, which iOS delivers late or sparsely mid-swipe */
     const p = heroProgress();
@@ -1271,7 +1271,7 @@ if (!reduceMotion){
     /* arrive already in place (reloads and anchor jumps shouldn't replay the film) */
     smoothP = heroProgress(); filmPos = Math.round(smoothP * (FRAME_COUNT - 1));
     updateChapters(smoothP); dirty = true;
-    requestAnimationFrame(tick);
+    requestAnimationFrame(filmTick);
   }
   const relayout = () => { measure(); fitFilm(); queueScroll(); };
   addEventListener("resize", relayout);
@@ -1286,7 +1286,7 @@ if (!reduceMotion){
     }).observe(scrub);
   } else start();
   updateChapters(heroProgress());
-} else {
+})(); else {
   addEventListener("resize", () => { measure(); queueScroll(); });
   addEventListener("load",   () => { measure(); queueScroll(); });
   chapters[0].el.style.opacity = 1;
@@ -1296,14 +1296,14 @@ if (!reduceMotion){
 const target = new Date(WEDDING_DATE).getTime();
 const cd = { d: cdD, h: cdH, m: cdM, s: cdS };
 function pad(n){ return String(n).padStart(2,"0"); }
-function tick(){
+function updateCountdown(){
   const diff = Math.max(0, target - Date.now());
   cd.d.textContent = Math.floor(diff / 864e5);
   cd.h.textContent = pad(Math.floor(diff / 36e5) % 24);
   cd.m.textContent = pad(Math.floor(diff / 6e4) % 60);
   cd.s.textContent = pad(Math.floor(diff / 1e3) % 60);
 }
-tick(); setInterval(tick, 1000);
+updateCountdown(); setInterval(updateCountdown, 1000);
 
 /* ---------- scroll reveals ---------- */
 if (!reduceMotion){
